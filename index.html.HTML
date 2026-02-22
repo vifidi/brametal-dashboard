@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+
+<meta charset="UTF-8">
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+
+body{
+font-family:Arial;
+margin:20px;
+background:#121212;
+color:white;
+}
+
+.titulo{
+font-size:42px;
+font-weight:bold;
+margin-bottom:20px;
+}
+
+.arquivos{
+display:flex;
+gap:40px;
+margin-bottom:20px;
+}
+
+.arquivoBox{
+background:#1e1e1e;
+padding:15px;
+border-radius:8px;
+}
+
+.kpis{
+display:flex;
+gap:20px;
+margin-bottom:20px;
+}
+
+.kpi{
+flex:1;
+background:#1e1e1e;
+padding:20px;
+border-radius:10px;
+text-align:center;
+}
+
+.grid{
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:20px;
+}
+
+.graficoBox{
+background:#1e1e1e;
+padding:20px;
+border-radius:10px;
+}
+
+canvas{
+background:white;
+border-radius:10px;
+height:350px !important;
+}
+
+</style>
+
+</head>
+
+<body>
+
+
+
+<div class="titulo">
+BRAMETAL SUL
+</div>
+
+
+
+<div class="arquivos">
+
+<div class="arquivoBox">
+Relatório Itens a Expedir<br>
+<input type="file" id="filePrincipal">
+</div>
+
+
+<div class="arquivoBox">
+Relatório Secundário<br>
+<input type="file" id="fileSecundario">
+</div>
+
+</div>
+
+
+
+<div class="kpis">
+
+<div class="kpi">
+<h2 id="pesoTotal">0</h2>
+Peso Total
+</div>
+
+
+<div class="kpi">
+<h2 id="pesoExpedido">0</h2>
+Peso Expedid​o
+</div>
+
+
+<div class="kpi">
+<h2 id="totalDepositos">0</h2>
+Depósitos
+</div>
+
+</div>
+
+
+
+<div class="grid">
+
+<div class="graficoBox">
+<h3>Peso por Depósito</h3>
+<canvas id="graficoDeposito"></canvas>
+</div>
+
+
+<div class="graficoBox">
+<h3>Top 10 Contratos</h3>
+<canvas id="graficoContrato"></canvas>
+</div>
+
+
+<div class="graficoBox">
+<h3>Top 10 Cidades</h3>
+<canvas id="graficoDestino"></canvas>
+</div>
+
+
+<div class="graficoBox">
+<h3>Evolução Peso por Data</h3>
+<canvas id="graficoLinha"></canvas>
+</div>
+
+</div>
+
+
+
+<script>
+
+Chart.register(ChartDataLabels)
+
+let dados=[]
+let dadosSec=[]
+
+let c1,c2,c3,c4
+
+
+
+function formatar(n){
+return Number(n).toLocaleString('pt-BR',{
+minimumFractionDigits:2,
+maximumFractionDigits:2
+})
+}
+
+
+
+/* RELATORIO PRINCIPAL */
+
+filePrincipal.onchange=e=>{
+
+let r=new FileReader()
+
+r.onload=x=>{
+
+let linhas=x.target.result.split("\n")
+
+dados=[]
+
+for(let i=1;i<linhas.length;i++){
+
+let v=linhas[i].split(";")
+
+if(v.length>5)dados.push(v)
+
+}
+
+dashboard()
+
+}
+
+r.readAsText(e.target.files[0],'latin1')
+
+}
+
+
+
+/* RELATORIO SECUNDARIO */
+
+fileSecundario.onchange=e=>{
+
+let r=new FileReader()
+
+r.onload=x=>{
+
+let linhas=x.target.result.split("\n")
+
+dadosSec=[]
+
+for(let i=1;i<linhas.length;i++){
+
+let v=linhas[i].split(";")
+
+if(v.length>5)dadosSec.push(v)
+
+}
+
+graficoSec()
+
+}
+
+r.readAsText(e.target.files[0],'latin1')
+
+}
+
+
+
+function cidade(txt){
+
+if(!txt)return"N/A"
+
+let p=txt.split("-")
+
+return p.length>1?p[1].trim():txt
+
+}
+
+
+
+/* DASHBOARD PRINCIPAL */
+
+function dashboard(){
+
+let dep={}
+let con={}
+let cid={}
+
+let peso=0
+
+
+
+dados.forEach(l=>{
+
+let p=parseFloat(String(l[14]).replace(",",".")||0)
+
+peso+=p
+
+dep[l[0]]=(dep[l[0]]||0)+p
+con[l[2]]=(con[l[2]]||0)+p
+cid[cidade(l[17])]=(cid[cidade(l[17])]||0)+p
+
+})
+
+
+
+pesoTotal.innerText=formatar(peso)+" kg"
+totalDepositos.innerText=Object.keys(dep).length
+
+
+
+let topCon=Object.entries(con)
+.sort((a,b)=>b[1]-a[1])
+.slice(0,10)
+
+let topCid=Object.entries(cid)
+.sort((a,b)=>b[1]-a[1])
+.slice(0,10)
+
+
+
+if(c1)c1.destroy()
+if(c2)c2.destroy()
+if(c3)c3.destroy()
+
+
+
+/* DEPOSITO */
+
+c1=new Chart(graficoDeposito,{
+type:'bar',
+data:{
+labels:Object.keys(dep),
+datasets:[{data:Object.values(dep)}]
+},
+options:{
+onClick:(e,el)=>{
+if(el.length>0){
+let nome=Object.keys(dep)[el[0].index]
+detalhar(x=>x[0]==nome,nome)
+}
+},
+plugins:{
+legend:{display:false},
+datalabels:{
+anchor:'end',
+align:'top',
+font:{weight:'bold'},
+formatter:v=>formatar(v)
+}
+}
+}
+})
+
+
+
+/* CONTRATO */
+
+c2=new Chart(graficoContrato,{
+type:'bar',
+data:{
+labels:topCon.map(x=>x[0]),
+datasets:[{data:topCon.map(x=>x[1])}]
+},
+options:{
+onClick:(e,el)=>{
+if(el.length>0){
+let nome=topCon[el[0].index][0]
+detalhar(x=>x[2]==nome,nome)
+}
+},
+plugins:{
+legend:{display:false},
+datalabels:{
+anchor:'end',
+align:'top',
+font:{weight:'bold'},
+formatter:v=>formatar(v)
+}
+}
+}
+})
+
+
+
+/* CIDADE */
+
+c3=new Chart(graficoDestino,{
+type:'bar',
+data:{
+labels:topCid.map(x=>x[0]),
+datasets:[{data:topCid.map(x=>x[1])}]
+},
+options:{
+onClick:(e,el)=>{
+if(el.length>0){
+let nome=topCid[el[0].index][0]
+detalhar(x=>cidade(x[17])==nome,nome)
+}
+},
+plugins:{
+legend:{display:false},
+datalabels:{
+anchor:'end',
+align:'top',
+font:{weight:'bold'},
+formatter:v=>formatar(v)
+}
+}
+}
+})
+
+}
+
+
+
+/* DRILL AGRUPADO */
+
+function detalhar(filtro,titulo){
+
+let filtrado=dados.filter(filtro)
+
+let mapa={}
+
+
+
+filtrado.forEach(l=>{
+
+let contrato=l[2]
+let venda=l[3]
+
+let peso=parseFloat(
+String(l[14]).replace(",",".")
+)||0
+
+
+let chave=contrato+"|"+venda
+
+
+if(!mapa[chave]){
+
+mapa[chave]={
+
+contrato:contrato,
+venda:venda,
+peso:0
+
+}
+
+}
+
+mapa[chave].peso+=peso
+
+})
+
+
+
+let texto="Contrato | Venda | Peso Total\n\n"
+
+
+
+Object.values(mapa)
+.sort((a,b)=>b.peso-a.peso)
+.forEach(l=>{
+
+texto+=
+l.contrato+
+" | "+
+l.venda+
+" | "+
+formatar(l.peso)+
+"\n"
+
+})
+
+
+
+alert("Detalhamento - "+titulo+"\n\n"+texto)
+
+}
+
+
+
+/* RELATORIO SECUNDARIO */
+
+function graficoSec(){
+
+let mapa={}
+let pesoExp=0
+
+
+
+dadosSec.forEach(l=>{
+
+let data=l[20]
+
+let peso=parseFloat(
+String(l[13]).replace(",",".")
+)||0
+
+
+pesoExp+=peso
+
+mapa[data]=(mapa[data]||0)+peso
+
+})
+
+
+
+pesoExpedido.innerText=formatar(pesoExp)+" kg"
+
+
+
+let datas=Object.keys(mapa).sort()
+
+let valores=datas.map(d=>mapa[d])
+
+
+
+if(c4)c4.destroy()
+
+
+
+c4=new Chart(graficoLinha,{
+
+type:'line',
+
+data:{
+labels:datas,
+datasets:[{
+data:valores,
+tension:0.3
+}]
+},
+
+options:{
+
+plugins:{
+
+legend:{
+display:false
+},
+
+datalabels:{
+font:{weight:'bold'},
+formatter:v=>formatar(v)
+}
+
+}
+
+}
+
+})
+
+}
+
+</script>
+
+</body>
+</html>
